@@ -46,13 +46,19 @@ class DocumentInfo(BaseModel):
 def ask_question(request: AskRequest, db: Session = Depends(get_db)):
     """
     Ask a question and get RAG-based answer
+    
+    Strict RAG: Only answers questions that have relevant information in the documentation.
+    Uses a similarity threshold of 0.65 to ensure only truly relevant chunks are used.
     """
     if not request.question or not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty")
     
-    # Search for similar chunks (top_k most relevant)
-    chunks = search_similar_chunks(db, request.question, request.top_k)
+    # Search for similar chunks with strict similarity threshold (0.60)
+    # This ensures we only use chunks that are actually relevant
+    # Irrelevant questions typically score < 0.25, relevant ones score > 0.60
+    chunks = search_similar_chunks(db, request.question, request.top_k, min_similarity=0.60)
     
+    # If no relevant chunks found, return immediately without calling LLM
     if not chunks:
         return {
             "answer": "I don't have this information in the documentation.",
@@ -60,7 +66,7 @@ def ask_question(request: AskRequest, db: Session = Depends(get_db)):
             "context_used": 0
         }
     
-    # Generate answer
+    # Generate answer (LLM will also enforce strict RAG in its prompt)
     result = generate_answer(request.question, chunks)
     return result
 

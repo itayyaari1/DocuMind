@@ -7,19 +7,13 @@ from typing import List, Dict
 def get_files_from_folder(folder_path: str) -> List[Dict]:
     """
     Scan folder and return list of files with metadata
-    
-    Args:
-        folder_path: Path to folder containing documents
-        
-    Returns:
-        List of dictionaries containing file metadata
     """
     files = []
     folder = Path(folder_path)
     
     # Check if folder exists
     if not folder.exists():
-        print(f"⚠️  Folder {folder_path} does not exist")
+        print(f"Folder {folder_path} does not exist")
         return files
     
     # Supported file extensions

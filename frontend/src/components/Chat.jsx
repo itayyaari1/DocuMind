@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import axios from 'axios';
+import ReactMarkdown from 'react-markdown';
 import './Chat.css';
 
 const API_URL = 'http://localhost:8000';
@@ -67,7 +68,13 @@ function Chat() {
           <div key={idx} className={`message ${msg.role} ${msg.isError ? 'error' : ''}`}>
             <div className="avatar">{msg.role === 'user' ? '👤' : '🤖'}</div>
             <div className="content">
-              <p>{msg.content}</p>
+              {msg.role === 'assistant' ? (
+                <div className="markdown-content">
+                  <ReactMarkdown>{msg.content}</ReactMarkdown>
+                </div>
+              ) : (
+                <p>{msg.content}</p>
+              )}
               {msg.sources && msg.sources.length > 0 && (
                 <div className="sources">
                   <small>Sources: {msg.sources.map(s => s.file).join(', ')}</small>
