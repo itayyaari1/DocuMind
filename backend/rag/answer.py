@@ -27,66 +27,81 @@ def generate_answer(query: str, context_chunks: List[Dict]) -> Dict:
             "sources": []
         }
     
-    # Build context from chunks
+    # Build context from chunks with sources
     context_parts = []
+    available_files = set()
+    
     for i, chunk in enumerate(context_chunks, 1):
         file_name = chunk['metadata'].get('file_name', 'Unknown')
-        similarity = chunk.get('similarity', 0)
+        available_files.add(file_name)
         context_parts.append(
-            f"[Source {i}: {file_name} (relevance: {similarity:.2%})]\n{chunk['text']}"
+            f"[Source: {file_name}]\n{chunk['text']}"
         )
     
-    context = "\n\n".join(context_parts)
+    context = "\n\n---\n\n".join(context_parts)
+    files_list = ", ".join(sorted(available_files))
     
-    # Create prompt
-    prompt = f"""You are a helpful assistant that answers questions based on the provided documentation.
-Use ONLY the information from the context below to answer the question. If the answer cannot be found in the context, say so clearly.
+    # Create professional prompt
+    system_prompt = """You are a professional AI documentation assistant. Your role is to provide clear, concise, and helpful answers based on the provided documentation.
 
-Context from documentation:
+Guidelines:
+- Synthesize information in your own words - do NOT copy-paste from the documentation
+- Provide concise, focused answers (2-4 paragraphs maximum)
+- Use simple, clear language
+- Only include the most important information
+- Use bullet points for lists, but keep them brief
+- If asked about available documentation, list the files clearly
+- If the information is not in the documentation, clearly state this"""
+
+    user_prompt = f"""Based on the following documentation excerpts, please answer the user's question in a clear, concise manner.
+
+Available Documentation: {files_list}
+
+Documentation Excerpts:
 {context}
 
 Question: {query}
 
-Instructions:
-- Answer based only on the provided context
-- Be concise and accurate
-- If you're not sure or the context doesn't contain the answer, say so
-- You can reference which source the information came from
-"""
+Instructions: 
+- Synthesize the information in your own words
+- Be concise and to the point (2-4 paragraphs maximum)
+- Focus on the most important information
+- Do not copy-paste long sections from the documentation"""
     
-    # Call OpenAI
+    # Call OpenAI with improved parameters
     response = client.chat.completions.create(
         model="gpt-4o-mini",
         messages=[
-            {
-                "role": "system", 
-                "content": "You are a helpful documentation assistant. Answer questions based only on the provided context. Be accurate and concise."
-            },
-            {
-                "role": "user", 
-                "content": prompt
-            }
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt}
         ],
-        temperature=0.7,
-        max_tokens=1000
+        temperature=0.5,  # Balanced for natural but focused responses
+        max_tokens=800,   # Shorter for concise answers
+        presence_penalty=0.2,
+        frequency_penalty=0.2
     )
     
     answer = response.choices[0].message.content
     
-    # Prepare sources
-    sources = [
-        {
-            "file": chunk['metadata'].get('file_name', 'Unknown'),
-            "similarity": chunk.get('similarity', 0),
-            "file_path": chunk.get('file_path', '')
-        }
-        for chunk in context_chunks
-    ]
+    # Deduplicate sources - show each file only once
+    seen_files = set()
+    unique_sources = []
+    
+    for chunk in context_chunks:
+        file_name = chunk['metadata'].get('file_name', 'Unknown')
+        if file_name not in seen_files:
+            seen_files.add(file_name)
+            unique_sources.append({
+                "file": file_name,
+                "similarity": chunk.get('similarity', 0),
+                "file_path": chunk.get('file_path', '')
+            })
     
     return {
         "answer": answer,
-        "sources": sources,
-        "context_used": len(context_chunks)
+        "sources": unique_sources,  # Deduplicated sources
+        "context_used": len(context_chunks),
+        "available_files": sorted(available_files)
     }
 
 

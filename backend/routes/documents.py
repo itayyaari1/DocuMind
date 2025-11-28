@@ -18,7 +18,7 @@ router = APIRouter()
 class AskRequest(BaseModel):
     """Request model for asking questions"""
     question: str
-    top_k: Optional[int] = 5
+    top_k: Optional[int] = 10  # Increased for better context
 
 
 class Source(BaseModel):
@@ -50,14 +50,15 @@ def ask_question(request: AskRequest, db: Session = Depends(get_db)):
     if not request.question or not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty")
     
-    # Search for similar chunks
+    # Search for similar chunks (top_k most relevant)
     chunks = search_similar_chunks(db, request.question, request.top_k)
     
     if not chunks:
-        raise HTTPException(
-            status_code=404, 
-            detail="No relevant documentation found. Please ingest documents first."
-        )
+        return {
+            "answer": "I don't have this information in the documentation.",
+            "sources": [],
+            "context_used": 0
+        }
     
     # Generate answer
     result = generate_answer(request.question, chunks)

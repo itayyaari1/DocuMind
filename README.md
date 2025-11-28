@@ -127,12 +127,23 @@ curl -X POST http://localhost:8000/reingest
 ### API Endpoints
 
 - `GET /health` - System health
-- `POST /ask` - Ask a question
+- `GET /files` - List available documentation files
+- `POST /ask` - Ask a question (with professional, structured answers)
 - `POST /reingest` - Ingest documents
-- `GET /documents` - List documents
+- `GET /documents` - List documents with metadata
 - `DELETE /documents/{hash}` - Delete document
 
 Interactive API docs: **http://localhost:8000/docs**
+
+### Example Questions to Try
+
+- **"What documentation files do you have?"**
+- **"What topics are covered?"**
+- **"How do I setup the database?"**
+- **"Explain the system architecture"**
+- **"What file formats are supported?"**
+
+The system now provides professional, well-structured answers with proper formatting!
 
 ---
 
@@ -205,13 +216,22 @@ docker exec -it documind-postgres psql -U postgres -d documind
 
 ## ✨ Features
 
-- ✅ Multi-format support (PDF, DOCX, Markdown, TXT)
-- ✅ Incremental ingestion (only new/changed files)
-- ✅ Vector similarity search
-- ✅ AI-powered answers with source citations
-- ✅ Clean chat interface
-- ✅ Database migrations with Alembic
-- ✅ Production-ready architecture
+- ✅ **Multi-format support**: PDF, DOCX, Markdown, TXT
+- ✅ **Professional AI answers**: Structured, detailed responses with proper formatting
+- ✅ **Document awareness**: Can list and describe available documentation
+- ✅ **Incremental ingestion**: Only processes new/changed files
+- ✅ **Vector similarity search**: Fast semantic search with pgvector
+- ✅ **Source citations**: Shows which documents were used
+- ✅ **Clean chat interface**: Modern, responsive UI
+- ✅ **Database migrations**: Alembic for version control
+- ✅ **Production-ready**: Organized, scalable architecture
+
+## 📄 Supported File Formats
+
+1. **PDF** (`.pdf`) - Extracts text from all pages
+2. **Word** (`.docx`) - Extracts text from paragraphs
+3. **Markdown** (`.md`) - Full markdown support
+4. **Text** (`.txt`) - Plain text files
 
 ---
 

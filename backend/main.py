@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from db.database import init_db
-from routes import documents, health
+from routes import documents, health, files
 
 # Create FastAPI app
 app = FastAPI(
@@ -23,6 +23,7 @@ app.add_middleware(
 # Include routers
 app.include_router(documents.router, tags=["Documents"])
 app.include_router(health.router, tags=["Health"])
+app.include_router(files.router, tags=["Files"])
 
 
 # Initialize database on startup
