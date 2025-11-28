@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from typing import Tuple, Dict
+from typing import Tuple, Dict, List
 import uuid
 
 from ingest.loader import get_files_from_folder
@@ -12,14 +12,6 @@ from db.models import Document
 def should_process_file(db: Session, file_path: str, file_hash: str) -> Tuple[bool, str]:
     """
     Check if file needs processing based on hash
-    
-    Args:
-        db: Database session
-        file_path: Path to file
-        file_hash: Current hash of file
-        
-    Returns:
-        Tuple of (should_process, reason)
     """
     existing = db.query(Document).filter(Document.file_path == file_path).first()
     
@@ -34,10 +26,6 @@ def should_process_file(db: Session, file_path: str, file_hash: str) -> Tuple[bo
 def delete_file_chunks(db: Session, file_path: str):
     """
     Delete all chunks for a specific file
-    
-    Args:
-        db: Database session
-        file_path: Path to file whose chunks should be deleted
     """
     db.query(Document).filter(Document.file_path == file_path).delete()
     db.commit()
@@ -46,13 +34,6 @@ def delete_file_chunks(db: Session, file_path: str):
 def ingest_file(db: Session, file_info: Dict):
     """
     Ingest a single file: extract, chunk, embed, store
-    
-    This is the core ingestion function that processes a single file
-    through the entire pipeline.
-    
-    Args:
-        db: Database session
-        file_info: Dictionary with file metadata (path, name, hash, extension)
     """
     file_path = file_info['path']
     file_hash = file_info['hash']
@@ -61,10 +42,10 @@ def ingest_file(db: Session, file_info: Dict):
     should_process, reason = should_process_file(db, file_path, file_hash)
     
     if not should_process:
-        print(f"⏭️  Skipping {file_info['name']} (unchanged)")
+        print(f"Skipping {file_info['name']} (unchanged)")
         return
     
-    print(f"📄 Processing {file_info['name']} ({reason})")
+    print(f"Processing {file_info['name']} ({reason})")
     
     # If modified, delete old chunks
     if reason == "modified":
@@ -75,24 +56,24 @@ def ingest_file(db: Session, file_info: Dict):
         text = extract_text(file_path)
         
         if not text or not text.strip():
-            print(f"⚠️  No text content found in {file_info['name']}")
+            print(f"No text content found in {file_info['name']}")
             return
         
         # Chunk text
         chunks = chunk_text(text)
         
         if not chunks:
-            print(f"⚠️  No chunks extracted from {file_info['name']}")
+            print(f"No chunks extracted from {file_info['name']}")
             return
         
-        print(f"  📝 Created {len(chunks)} chunks")
+        print(f"Created {len(chunks)} chunks")
         
         # Create embeddings (batch)
-        print(f"  🔄 Generating embeddings...")
+        print(f"Generating embeddings...")
         embeddings = create_embeddings_batch(chunks)
         
         # Store in database
-        print(f"  💾 Storing in database...")
+        print(f"Storing in database...")
         for chunk, embedding in zip(chunks, embeddings):
             doc = Document(
                 id=uuid.uuid4(),
@@ -105,37 +86,62 @@ def ingest_file(db: Session, file_info: Dict):
             db.add(doc)
         
         db.commit()
-        print(f"✅ Successfully ingested {len(chunks)} chunks from {file_info['name']}")
+        print(f"Successfully ingested {len(chunks)} chunks from {file_info['name']}")
         
     except Exception as e:
-        print(f"❌ Error processing {file_info['name']}: {str(e)}")
+        print(f"Error processing {file_info['name']}: {str(e)}")
         db.rollback()
         raise
+
+
+def cleanup_deleted_files(db: Session, current_files: List[Dict]):
+    """
+    Remove documents from database that no longer exist in the folder
+    
+    Args:
+        db: Database session
+        current_files: List of current files from folder
+    """
+    # Get all unique file paths from current files
+    current_file_paths = {f['path'] for f in current_files}
+    
+    # Get all file paths from database
+    db_file_paths = db.query(Document.file_path).distinct().all()
+    db_file_paths = {row[0] for row in db_file_paths}
+    
+    # Find files in DB but not in folder (deleted files)
+    deleted_files = db_file_paths - current_file_paths
+    
+    if deleted_files:
+        print(f"🗑️  Cleaning up deleted files:\n")
+        for file_path in deleted_files:
+            file_name = file_path.split('/')[-1]
+            deleted_count = db.query(Document).filter(Document.file_path == file_path).delete()
+            db.commit()
+            print(f"  ❌ Removed {file_name} ({deleted_count} chunks)")
+        print()
 
 
 def ingest_all(db: Session, docs_folder: str = "./docs"):
     """
     Ingest all files from docs folder
-    
-    This is the main entry point for the ingestion pipeline.
-    It performs incremental ingestion - only processing new or modified files.
-    
-    Args:
-        db: Database session
-        docs_folder: Path to folder containing documents
+    Also removes documents that were deleted from the folder
     """
     print(f"\n{'='*60}")
-    print(f"🚀 Starting document ingestion from: {docs_folder}")
+    print(f"Starting document ingestion from: {docs_folder}")
     print(f"{'='*60}\n")
     
     files = get_files_from_folder(docs_folder)
     
+    # Clean up deleted files first
+    cleanup_deleted_files(db, files)
+    
     if not files:
-        print("⚠️  No files found in docs folder")
-        print(f"    Supported formats: PDF, DOCX, TXT, MD")
+        print("No files found in docs folder")
+        print(f"Supported formats: PDF, DOCX, TXT, MD")
         return
     
-    print(f"📚 Found {len(files)} files\n")
+    print(f"Found {len(files)} files\n")
     
     success_count = 0
     skip_count = 0
@@ -155,12 +161,12 @@ def ingest_all(db: Session, docs_folder: str = "./docs"):
                 
         except Exception as e:
             error_count += 1
-            print(f"❌ Error processing {file_info['name']}: {str(e)}")
+            print(f"Error processing {file_info['name']}: {str(e)}")
     
     print(f"\n{'='*60}")
-    print(f"📊 Ingestion Summary:")
-    print(f"  ✅ Successfully processed: {success_count}")
-    print(f"  ⏭️  Skipped (unchanged): {skip_count}")
-    print(f"  ❌ Errors: {error_count}")
+    print(f"Ingestion Summary:")
+    print(f"Successfully processed: {success_count}")
+    print(f"Skipped (unchanged): {skip_count}")
+    print(f"Errors: {error_count}")
     print(f"{'='*60}\n")
 
