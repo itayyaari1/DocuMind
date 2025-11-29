@@ -9,7 +9,7 @@ from db.database import get_db
 from db.models import Document
 from ingest.pipeline import ingest_all
 from rag.search import search_similar_chunks
-from rag.answer import generate_answer
+from rag.answer import generate_answer, generate_topic_suggestions
 
 router = APIRouter()
 
@@ -33,6 +33,7 @@ class AskResponse(BaseModel):
     answer: str
     sources: List[Source]
     context_used: Optional[int] = None
+    suggested_topics: Optional[List[str]] = None
 
 
 class DocumentInfo(BaseModel):
@@ -58,12 +59,16 @@ def ask_question(request: AskRequest, db: Session = Depends(get_db)):
     # Irrelevant questions typically score < 0.25, relevant ones score > 0.60
     chunks = search_similar_chunks(db, request.question, request.top_k, min_similarity=0.60)
     
-    # If no relevant chunks found, return immediately without calling LLM
+    # If no relevant chunks found, return with topic suggestions
     if not chunks:
+        # Get available topics from the database
+        suggested_topics = generate_topic_suggestions(db)
+        
         return {
             "answer": "I don't have this information in the documentation.",
             "sources": [],
-            "context_used": 0
+            "context_used": 0,
+            "suggested_topics": suggested_topics
         }
     
     # Generate answer (LLM will also enforce strict RAG in its prompt)

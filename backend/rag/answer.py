@@ -2,6 +2,9 @@ from openai import OpenAI
 import os
 from dotenv import load_dotenv
 from typing import List, Dict
+from sqlalchemy.orm import Session
+from sqlalchemy import func, distinct
+from db.models import Document
 
 load_dotenv()
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
@@ -173,4 +176,99 @@ Answer based only on the provided context:"""
     for chunk in stream:
         if chunk.choices[0].delta.content:
             yield chunk.choices[0].delta.content
+
+
+def generate_topic_suggestions(db: Session, max_topics: int = 8) -> List[str]:
+    """
+    Generate topic suggestions based on available documentation
+    
+    This function samples chunks from different files in the database
+    and uses the LLM to generate a list of topics that users can ask about.
+    
+    Args:
+        db: Database session
+        max_topics: Maximum number of topics to suggest
+        
+    Returns:
+        List of suggested topic strings
+    """
+    # Get sample chunks from different files (one chunk per file)
+    # This gives us a diverse sample of what's in the documentation
+    results = db.query(
+        Document.chunk_text,
+        Document.file_path
+    ).distinct(
+        Document.file_path
+    ).limit(10).all()
+    
+    if not results:
+        return []
+    
+    # Build a sample context from different files
+    sample_texts = []
+    file_names = set()
+    
+    for row in results:
+        file_path = row[1]
+        file_name = file_path.split('/')[-1] if '/' in file_path else file_path
+        file_names.add(file_name)
+        # Take first 200 characters of each chunk as a sample
+        sample_text = row[0][:200] + "..." if len(row[0]) > 200 else row[0]
+        sample_texts.append(f"[From {file_name}]: {sample_text}")
+    
+    sample_context = "\n\n".join(sample_texts)
+    files_list = ", ".join(sorted(file_names))
+    
+    # Use LLM to generate topic suggestions
+    prompt = f"""Based on the following sample excerpts from the available documentation, generate a list of {max_topics} specific topics that users can ask about.
+
+Available Documentation Files: {files_list}
+
+Sample Excerpts:
+{sample_context}
+
+Generate exactly {max_topics} specific topics that users can ask questions about. Each topic should be:
+- A clear, concise subject/topic name (NOT a question)
+- Specific and descriptive (e.g., "Baby feeding" or "Infant vaccinations" not just "Feeding")
+- Based on what's actually in the documentation
+- Formatted as a short phrase or subject heading
+
+Return ONLY a simple list, one topic per line, no numbering, no bullets, no extra text, no question marks.
+Example format:
+Baby feeding
+Infant vaccinations
+Safe sleep practices
+Newborn health checkups
+Child safety seats
+"""
+
+    try:
+        response = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[
+                {"role": "system", "content": "You are a helpful assistant that generates topic suggestions based on documentation content."},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.7,
+            max_tokens=300
+        )
+        
+        topics_text = response.choices[0].message.content.strip()
+        
+        # Parse the response into a list
+        topics = [
+            topic.strip() 
+            for topic in topics_text.split('\n') 
+            if topic.strip() and not topic.strip().startswith('#')
+        ]
+        
+        # Limit to max_topics and filter out empty strings
+        topics = [t for t in topics[:max_topics] if t]
+        
+        return topics if topics else []
+        
+    except Exception as e:
+        # If LLM call fails, return file-based topics as fallback
+        print(f"Error generating topic suggestions: {e}")
+        return [f"Questions about {name}" for name in sorted(file_names)[:max_topics]]
 
